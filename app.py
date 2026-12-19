@@ -95,3 +95,14 @@ for kolom in ["Harga Satuan", "Total Penjualan"]:
     tampil[kolom] = tampil[kolom].apply(rp)
 tampil = tampil.fillna("").astype(str)
 st.dataframe(tampil, use_container_width=True, hide_index=True)
+st.divider()
+st.subheader("Stok barang")
+try:
+    stok_mentah = pd.read_csv(st.secrets["URL_STOK"], header=None, dtype=str)
+    st.dataframe(
+        stok_mentah.fillna("").astype(str),
+        use_container_width=True,
+        hide_index=True,
+    )
+except Exception:
+    st.error("Data stok gagal dimuat. Cek URL_STOK di Secrets.")
