@@ -165,3 +165,85 @@ if stok is not None and not stok.empty:
     st.dataframe(tampil_stok.fillna("").astype(str), use_container_width=True, hide_index=True)
 elif stok is not None:
     st.error("Kata 'Kode Barang' tidak ditemukan atau data stok kosong.")
+st.divider()
+st.subheader("Keuangan")
+
+BIAYA_USAHA = [
+    "HPP", "Gaji", "Listrik Internet PDAM", "BPJS Kes", "Operasional",
+    "Pemasaran", "Transport", "Pemeliharaan", "Sewa", "Administrasi & Umum",
+    "Pajak", "Biaya Lain-lain",
+]
+
+
+def rp_s(x):
+    return ("-" if x < 0 else "") + rp(abs(x))
+
+
+def kelompok(ket):
+    if ket == "Pendapatan":
+        return "Pendapatan"
+    if ket in BIAYA_USAHA:
+        return "Biaya usaha"
+    return "Non-usaha"
+
+
+@st.cache_data(ttl=300)
+def muat_keuangan(url):
+    k = pd.read_csv(url, dtype=str)
+    k.columns = [str(c).strip() for c in k.columns]
+    k["Tanggal"] = pd.to_datetime(k["Tanggal"], errors="coerce")
+    k = k.dropna(subset=["Tanggal"])
+    for c in ["Pemasukan", "Pengeluaran", "Saldo"]:
+        k[c] = ke_angka(k[c]).fillna(0)
+    k["Keterangan"] = k["Keterangan"].fillna("").str.strip()
+    k["Kelompok"] = k["Keterangan"].apply(kelompok)
+    return k
+
+
+keu = None
+try:
+    keu = muat_keuangan(st.secrets["URL_KEUANGAN"])
+except Exception:
+    st.error("Data keuangan gagal dimuat. Cek URL_KEUANGAN di Secrets.")
+
+if keu is not None and not keu.empty:
+    pendapatan = keu.loc[keu["Kelompok"] == "Pendapatan", "Pemasukan"].sum()
+    biaya = keu.loc[keu["Kelompok"] == "Biaya usaha", "Pengeluaran"].sum()
+    hasil = pendapatan - biaya
+
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Pendapatan", rp_s(pendapatan))
+    m2.metric("Biaya Usaha", rp_s(biaya))
+    m3.metric("Hasil Usaha", rp_s(hasil))
+    m4.metric("Saldo Bank Terakhir", rp_s(keu["Saldo"].iloc[-1]))
+    st.caption(
+        "Hasil Usaha = pendapatan dikurangi biaya usaha, belum termasuk "
+        "penyusutan aset. Pinjaman, modal, aset tetap, piutang, dan prive "
+        "tidak dihitung sebagai pendapatan atau biaya."
+    )
+
+    st.subheader("Biaya usaha per kategori")
+    biaya_kat = (
+        keu[keu["Kelompok"] == "Biaya usaha"]
+        .groupby("Keterangan")["Pengeluaran"].sum()
+        .sort_values(ascending=False)
+    )
+    st.bar_chart(biaya_kat, horizontal=True)
+
+    st.subheader("Uang masuk dan keluar non-usaha")
+    non = (
+        keu[keu["Kelompok"] == "Non-usaha"]
+        .groupby("Keterangan")[["Pemasukan", "Pengeluaran"]].sum()
+        .reset_index()
+    )
+    for c in ["Pemasukan", "Pengeluaran"]:
+        non[c] = non[c].apply(rp_s)
+    st.dataframe(non.astype(str), use_container_width=True, hide_index=True)
+
+    st.subheader("Daftar transaksi")
+    tk = keu[["Tanggal", "Keterangan", "Uraian", "Dari/Kepada",
+              "Pemasukan", "Pengeluaran", "Saldo"]].copy()
+    tk["Tanggal"] = tk["Tanggal"].dt.strftime("%d/%m/%Y")
+    for c in ["Pemasukan", "Pengeluaran", "Saldo"]:
+        tk[c] = tk[c].apply(rp_s)
+    st.dataframe(tk.fillna("").astype(str), use_container_width=True, hide_index=True)
