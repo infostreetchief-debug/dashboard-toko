@@ -1,5 +1,6 @@
 import streamlit as st
 import pandas as pd
+import altair as alt
 
 st.set_page_config(page_title="Dasbor Toko", layout="wide")
 st.title("Dasbor Toko Streetchief")
@@ -53,16 +54,28 @@ k2.metric("Barang Terjual", f"{df['Qty Terjual'].sum():,.0f}".replace(",", "."))
 k3.metric("Jumlah Transaksi", len(df))
 
 st.subheader("Barang terlaris (berdasarkan jumlah terjual)")
-terlaris = df.groupby("Nama Barang")["Qty Terjual"].sum().sort_values(ascending=False)
-st.bar_chart(terlaris.head(10))
+terlaris = (
+    df.groupby("Nama Barang")["Qty Terjual"].sum().sort_values(ascending=False).head(10)
+)
+st.bar_chart(terlaris, horizontal=True)
 
 st.subheader("Omset per barang")
-omset = df.groupby("Nama Barang")["Total Penjualan"].sum().sort_values(ascending=False)
-st.bar_chart(omset.head(10))
+omset = (
+    df.groupby("Nama Barang")["Total Penjualan"].sum().sort_values(ascending=False).head(10)
+)
+st.bar_chart(omset, horizontal=True)
 
 st.subheader("Omset per hari")
-harian = df.groupby(df["Tanggal"].dt.date)["Total Penjualan"].sum()
-st.line_chart(harian)
+harian = df.groupby("Tanggal", as_index=False)["Total Penjualan"].sum()
+grafik = (
+    alt.Chart(harian)
+    .mark_bar()
+    .encode(
+        x=alt.X("Tanggal:T", title="Tanggal", axis=alt.Axis(format="%d/%m")),
+        y=alt.Y("Total Penjualan:Q", title="Omset (Rp)"),
+    )
+)
+st.altair_chart(grafik, use_container_width=True)
 
 st.subheader("Data transaksi")
 tampil = df.copy()
