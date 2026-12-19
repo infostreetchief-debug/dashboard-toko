@@ -97,12 +97,64 @@ tampil = tampil.fillna("").astype(str)
 st.dataframe(tampil, use_container_width=True, hide_index=True)
 st.divider()
 st.subheader("Stok barang")
+
+
+@st.cache_data(ttl=300)
+def muat_stok(url):
+    mentah = pd.read_csv(url, header=None, dtype=str)
+    # Langkah 1: cari baris judul
+    cari = mentah.apply(lambda r: r.str.strip().eq("Kode Barang").any(), axis=1)
+    if not cari.any():
+        return None
+    baris_judul = cari[cari].index[0]
+    # Langkah 2: jadikan nama kolom
+    stok = mentah.iloc[baris_judul + 1:].copy()
+    stok.columns = mentah.iloc[baris_judul].astype(str).str.strip()
+    # Langkah 3: pilih kolom yang dipakai
+    kolom = [
+        "Kode Barang", "Nama Barang", "Kategori", "Satuan", "Harga Beli",
+        "Harga Jual", "Min. Stok", "Stok Awal", "Barang Masuk", "Terjual",
+        "Stok Tersedia", "Return Berjalan", "Sedang Diproduksi", "Nilai Stok",
+        "Status Stok",
+    ]
+    stok = stok[kolom].dropna(subset=["Kode Barang"])
+    # Langkah 4: ubah teks jadi angka
+    for k in ["Harga Beli", "Harga Jual", "Nilai Stok"]:
+        stok[k] = ke_angka(stok[k])
+    for k in ["Min. Stok", "Stok Awal", "Barang Masuk", "Terjual",
+              "Stok Tersedia", "Return Berjalan", "Sedang Diproduksi"]:
+        stok[k] = pd.to_numeric(stok[k], errors="coerce")
+    return stok
+
+
+stok = None
 try:
-    stok_mentah = pd.read_csv(st.secrets["URL_STOK"], header=None, dtype=str)
-    st.dataframe(
-        stok_mentah.fillna("").astype(str),
-        use_container_width=True,
-        hide_index=True,
-    )
+    stok = muat_stok(st.secrets["URL_STOK"])
 except Exception:
     st.error("Data stok gagal dimuat. Cek URL_STOK di Secrets.")
+
+if stok is not None and not stok.empty:
+    s1, s2, s3 = st.columns(3)
+    s1.metric("Jumlah Barang", len(stok))
+    s2.metric("Total Unit Tersedia", f"{stok['Stok Tersedia'].sum():,.0f}".replace(",", "."))
+    s3.metric("Total Nilai Stok", rp(stok["Nilai Stok"].sum()))
+
+    menipis = stok[stok["Stok Tersedia"] <= stok["Min. Stok"]]
+    if menipis.empty:
+        st.success("Semua stok aman.")
+    else:
+        st.warning(f"{len(menipis)} barang stoknya menipis dan perlu restok:")
+        st.dataframe(
+            menipis[["Kode Barang", "Nama Barang", "Stok Tersedia", "Min. Stok"]]
+            .fillna("").astype(str),
+            use_container_width=True,
+            hide_index=True,
+        )
+
+    st.subheader("Semua stok")
+    tampil_stok = stok.copy()
+    for k in ["Harga Beli", "Harga Jual", "Nilai Stok"]:
+        tampil_stok[k] = tampil_stok[k].apply(lambda x: rp(x) if pd.notna(x) else "")
+    st.dataframe(tampil_stok.fillna("").astype(str), use_container_width=True, hide_index=True)
+elif stok is not None:
+    st.error("Kata 'Kode Barang' tidak ditemukan atau data stok kosong.")
