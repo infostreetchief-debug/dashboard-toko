@@ -65,4 +65,11 @@ harian = df.groupby(df["Tanggal"].dt.date)["Total Penjualan"].sum()
 st.line_chart(harian)
 
 st.subheader("Data transaksi")
-st.dataframe(df, use_container_width=True)
+tampil = df.copy()
+tampil.columns = [str(c) for c in tampil.columns]
+tampil = tampil.loc[:, tampil.columns != "nan"]
+tampil["Tanggal"] = tampil["Tanggal"].dt.strftime("%d/%m/%Y")
+for kolom in ["Harga Satuan", "Total Penjualan"]:
+    tampil[kolom] = tampil[kolom].apply(rp)
+tampil = tampil.fillna("").astype(str)
+st.dataframe(tampil, use_container_width=True, hide_index=True)
