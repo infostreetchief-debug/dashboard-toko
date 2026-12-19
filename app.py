@@ -1,13 +1,40 @@
 import streamlit as st
 import pandas as pd
 
-st.set_page_config(page_title="Dashboard Toko", layout="wide")
-st.title("Dashboard Toko Streetchief")
+st.set_page_config(page_title="Dasbor Toko", layout="wide")
+st.title("Dasbor Toko Streetchief")
+
+
+def rp(x):
+    return "Rp" + f"{x:,.0f}".replace(",", ".")
+
+
+def ke_angka(seri):
+    bersih = (
+        seri.astype(str)
+        .str.replace("Rp", "", regex=False)
+        .str.replace(".", "", regex=False)
+        .str.replace(",", ".", regex=False)
+        .str.strip()
+    )
+    return pd.to_numeric(bersih, errors="coerce")
 
 
 @st.cache_data(ttl=300)
 def muat_data(url):
-    return pd.read_csv(url)
+    mentah = pd.read_csv(url, header=None, dtype=str)
+    cari = mentah.apply(lambda r: r.str.strip().eq("Tanggal").any(), axis=1)
+    if not cari.any():
+        return None
+    baris_judul = cari[cari].index[0]
+    df = mentah.iloc[baris_judul + 1:].copy()
+    df.columns = mentah.iloc[baris_judul].astype(str).str.strip()
+    df = df.loc[:, ~df.columns.isin(["nan", ""])]
+    df["Tanggal"] = pd.to_datetime(df["Tanggal"], errors="coerce")
+    df = df.dropna(subset=["Tanggal"])
+    for kolom in ["Qty Terjual", "Harga Satuan", "Total Penjualan"]:
+        df[kolom] = ke_angka(df[kolom])
+    return df
 
 
 try:
@@ -16,10 +43,26 @@ except Exception:
     st.error("Data gagal dimuat. Cek link di Secrets.")
     st.stop()
 
-st.success(f"Data berhasil dimuat: {len(df)} baris")
+if df is None or df.empty:
+    st.error("Baris judul 'Tanggal' tidak ditemukan atau data kosong.")
+    st.stop()
 
-st.subheader("Judul kolom")
-st.write(list(df.columns))
+k1, k2, k3 = st.columns(3)
+k1.metric("Total Penjualan", rp(df["Total Penjualan"].sum()))
+k2.metric("Barang Terjual", f"{df['Qty Terjual'].sum():,.0f}".replace(",", "."))
+k3.metric("Jumlah Transaksi", len(df))
 
-st.subheader("Data")
-st.dataframe(df)
+st.subheader("Barang terlaris (berdasarkan jumlah terjual)")
+terlaris = df.groupby("Nama Barang")["Qty Terjual"].sum().sort_values(ascending=False)
+st.bar_chart(terlaris.head(10))
+
+st.subheader("Omset per barang")
+omset = df.groupby("Nama Barang")["Total Penjualan"].sum().sort_values(ascending=False)
+st.bar_chart(omset.head(10))
+
+st.subheader("Omset per hari")
+harian = df.groupby(df["Tanggal"].dt.date)["Total Penjualan"].sum()
+st.line_chart(harian)
+
+st.subheader("Data transaksi")
+st.dataframe(df, use_container_width=True)
