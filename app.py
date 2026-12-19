@@ -71,11 +71,14 @@ grafik = (
     alt.Chart(harian)
     .mark_bar()
     .encode(
-        x=alt.X("Tanggal:T", title="Tanggal", axis=alt.Axis(format="%d/%m")),
+        x=alt.X(
+            "yearmonthdate(Tanggal):O",
+            title="Tanggal",
+            axis=alt.Axis(format="%d/%m", labelAngle=-45),
+        ),
         y=alt.Y("Total Penjualan:Q", title="Omset (Rp)"),
     )
 )
-st.altair_chart(grafik, use_container_width=True)
 
 st.subheader("Data transaksi")
 tampil = df.copy()
