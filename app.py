@@ -4,7 +4,14 @@ import altair as alt
 
 st.set_page_config(page_title="Dasbor Toko", layout="wide")
 st.title("Dasbor Toko Streetchief")
-
+if not st.session_state.get("masuk"):
+    sandi = st.text_input("Kata sandi", type="password")
+    if sandi and sandi == st.secrets["APP_PASSWORD"]:
+        st.session_state["masuk"] = True
+        st.rerun()
+    elif sandi:
+        st.error("Kata sandi salah.")
+    st.stop()
 
 def rp(x):
     return "Rp" + f"{x:,.0f}".replace(",", ".")
