@@ -4,17 +4,21 @@ import altair as alt
 
 st.set_page_config(page_title="Dasbor Toko", layout="wide")
 st.title("Dasbor Toko Streetchief")
-if not st.session_state.get("masuk"):
-    sandi = st.text_input("Kata sandi", type="password")
-    if sandi and sandi == st.secrets["APP_PASSWORD"]:
-        st.session_state["masuk"] = True
-        st.rerun()
-    elif sandi:
-        st.error("Kata sandi salah.")
-    st.stop()
 
+BIAYA_USAHA = [
+    "HPP", "Gaji", "Listrik Internet PDAM", "BPJS Kes", "Operasional",
+    "Pemasaran", "Transport", "Pemeliharaan", "Sewa", "Administrasi & Umum",
+    "Pajak", "Biaya Lain-lain",
+]
+
+
+# ---------- Fungsi bantu ----------
 def rp(x):
     return "Rp" + f"{x:,.0f}".replace(",", ".")
+
+
+def rp_s(x):
+    return ("-" if x < 0 else "") + rp(abs(x))
 
 
 def ke_angka(seri):
@@ -28,8 +32,28 @@ def ke_angka(seri):
     return pd.to_numeric(bersih, errors="coerce")
 
 
+def kelompok(ket):
+    if ket == "Pendapatan":
+        return "Pendapatan"
+    if ket in BIAYA_USAHA:
+        return "Biaya usaha"
+    return "Non-usaha"
+
+
+def ambil(fungsi, nama_secret, pesan):
+    try:
+        hasil = fungsi(st.secrets[nama_secret])
+    except Exception:
+        hasil = None
+    if hasil is None or hasil.empty:
+        st.error(pesan)
+        return None
+    return hasil
+
+
+# ---------- Muat data ----------
 @st.cache_data(ttl=300)
-def muat_data(url):
+def muat_penjualan(url):
     mentah = pd.read_csv(url, header=None, dtype=str)
     cari = mentah.apply(lambda r: r.str.strip().eq("Tanggal").any(), axis=1)
     if not cari.any():
@@ -45,79 +69,15 @@ def muat_data(url):
     return df
 
 
-try:
-    df = muat_data(st.secrets["URL_PENJUALAN"])
-except Exception:
-    st.error("Data gagal dimuat. Cek link di Secrets.")
-    st.stop()
-
-if df is None or df.empty:
-    st.error("Baris judul 'Tanggal' tidak ditemukan atau data kosong.")
-    st.stop()
-
-k1, k2, k3 = st.columns(3)
-k1.metric("Total Penjualan", rp(df["Total Penjualan"].sum()))
-k2.metric("Barang Terjual", f"{df['Qty Terjual'].sum():,.0f}".replace(",", "."))
-k3.metric("Jumlah Transaksi", len(df))
-
-st.subheader("Barang terlaris (berdasarkan jumlah terjual)")
-terlaris = (
-    df.groupby("Nama Barang")["Qty Terjual"].sum().sort_values(ascending=False).head(10)
-)
-st.bar_chart(terlaris, horizontal=True)
-
-st.subheader("Omset per barang")
-omset = (
-    df.groupby("Nama Barang")["Total Penjualan"].sum().sort_values(ascending=False).head(10)
-)
-st.bar_chart(omset, horizontal=True)
-
-st.subheader("Omset per hari")
-harian = (
-    df.groupby("Tanggal", as_index=False)["Total Penjualan"]
-    .sum()
-    .sort_values("Tanggal")
-)
-harian["Tanggal"] = harian["Tanggal"].dt.strftime("%d/%m")
-grafik = (
-    alt.Chart(harian)
-    .mark_bar()
-    .encode(
-        x=alt.X(
-            "Tanggal:O",
-            sort=None,
-            title="Tanggal",
-            axis=alt.Axis(labelAngle=-45),
-        ),
-        y=alt.Y("Total Penjualan:Q", title="Omset (Rp)"),
-    )
-)
-st.altair_chart(grafik, use_container_width=True)
-st.subheader("Data transaksi")
-tampil = df.copy()
-tampil.columns = [str(c) for c in tampil.columns]
-tampil = tampil.loc[:, tampil.columns != "nan"]
-tampil["Tanggal"] = tampil["Tanggal"].dt.strftime("%d/%m/%Y")
-for kolom in ["Harga Satuan", "Total Penjualan"]:
-    tampil[kolom] = tampil[kolom].apply(rp)
-tampil = tampil.fillna("").astype(str)
-st.dataframe(tampil, use_container_width=True, hide_index=True)
-st.divider()
-st.subheader("Stok barang")
-
-
 @st.cache_data(ttl=300)
 def muat_stok(url):
     mentah = pd.read_csv(url, header=None, dtype=str)
-    # Langkah 1: cari baris judul
     cari = mentah.apply(lambda r: r.str.strip().eq("Kode Barang").any(), axis=1)
     if not cari.any():
         return None
     baris_judul = cari[cari].index[0]
-    # Langkah 2: jadikan nama kolom
     stok = mentah.iloc[baris_judul + 1:].copy()
     stok.columns = mentah.iloc[baris_judul].astype(str).str.strip()
-    # Langkah 3: pilih kolom yang dipakai
     kolom = [
         "Kode Barang", "Nama Barang", "Kategori", "Satuan", "Harga Beli",
         "Harga Jual", "Min. Stok", "Stok Awal", "Barang Masuk", "Terjual",
@@ -125,66 +85,12 @@ def muat_stok(url):
         "Status Stok",
     ]
     stok = stok[kolom].dropna(subset=["Kode Barang"])
-    # Langkah 4: ubah teks jadi angka
     for k in ["Harga Beli", "Harga Jual", "Nilai Stok"]:
         stok[k] = ke_angka(stok[k])
     for k in ["Min. Stok", "Stok Awal", "Barang Masuk", "Terjual",
               "Stok Tersedia", "Return Berjalan", "Sedang Diproduksi"]:
         stok[k] = pd.to_numeric(stok[k], errors="coerce")
     return stok
-
-
-stok = None
-try:
-    stok = muat_stok(st.secrets["URL_STOK"])
-except Exception:
-    st.error("Data stok gagal dimuat. Cek URL_STOK di Secrets.")
-
-if stok is not None and not stok.empty:
-    s1, s2, s3 = st.columns(3)
-    s1.metric("Jumlah Barang", len(stok))
-    s2.metric("Total Unit Tersedia", f"{stok['Stok Tersedia'].sum():,.0f}".replace(",", "."))
-    s3.metric("Total Nilai Stok", rp(stok["Nilai Stok"].sum()))
-
-    menipis = stok[stok["Stok Tersedia"] <= stok["Min. Stok"]]
-    if menipis.empty:
-        st.success("Semua stok aman.")
-    else:
-        st.warning(f"{len(menipis)} barang stoknya menipis dan perlu restok:")
-        st.dataframe(
-            menipis[["Kode Barang", "Nama Barang", "Stok Tersedia", "Min. Stok"]]
-            .fillna("").astype(str),
-            use_container_width=True,
-            hide_index=True,
-        )
-
-    st.subheader("Semua stok")
-    tampil_stok = stok.copy()
-    for k in ["Harga Beli", "Harga Jual", "Nilai Stok"]:
-        tampil_stok[k] = tampil_stok[k].apply(lambda x: rp(x) if pd.notna(x) else "")
-    st.dataframe(tampil_stok.fillna("").astype(str), use_container_width=True, hide_index=True)
-elif stok is not None:
-    st.error("Kata 'Kode Barang' tidak ditemukan atau data stok kosong.")
-st.divider()
-st.subheader("Keuangan")
-
-BIAYA_USAHA = [
-    "HPP", "Gaji", "Listrik Internet PDAM", "BPJS Kes", "Operasional",
-    "Pemasaran", "Transport", "Pemeliharaan", "Sewa", "Administrasi & Umum",
-    "Pajak", "Biaya Lain-lain",
-]
-
-
-def rp_s(x):
-    return ("-" if x < 0 else "") + rp(abs(x))
-
-
-def kelompok(ket):
-    if ket == "Pendapatan":
-        return "Pendapatan"
-    if ket in BIAYA_USAHA:
-        return "Biaya usaha"
-    return "Non-usaha"
 
 
 @st.cache_data(ttl=300)
@@ -200,50 +106,131 @@ def muat_keuangan(url):
     return k
 
 
-keu = None
-try:
-    keu = muat_keuangan(st.secrets["URL_KEUANGAN"])
-except Exception:
-    st.error("Data keuangan gagal dimuat. Cek URL_KEUANGAN di Secrets.")
+tab_jual, tab_stok, tab_keu = st.tabs(["Penjualan", "Stok", "Keuangan"])
 
-if keu is not None and not keu.empty:
-    pendapatan = keu.loc[keu["Kelompok"] == "Pendapatan", "Pemasukan"].sum()
-    biaya = keu.loc[keu["Kelompok"] == "Biaya usaha", "Pengeluaran"].sum()
-    hasil = pendapatan - biaya
+# ---------- Tab Penjualan ----------
+with tab_jual:
+    df = ambil(muat_penjualan, "URL_PENJUALAN",
+               "Data penjualan gagal dimuat. Cek URL_PENJUALAN di Secrets.")
+    if df is not None:
+        k1, k2, k3 = st.columns(3)
+        k1.metric("Total Penjualan", rp(df["Total Penjualan"].sum()))
+        k2.metric("Barang Terjual", f"{df['Qty Terjual'].sum():,.0f}".replace(",", "."))
+        k3.metric("Jumlah Transaksi", len(df))
 
-    m1, m2, m3, m4 = st.columns(4)
-    m1.metric("Pendapatan", rp_s(pendapatan))
-    m2.metric("Biaya Usaha", rp_s(biaya))
-    m3.metric("Hasil Usaha", rp_s(hasil))
-    m4.metric("Saldo Bank Terakhir", rp_s(keu["Saldo"].iloc[-1]))
-    st.caption(
-        "Hasil Usaha = pendapatan dikurangi biaya usaha, belum termasuk "
-        "penyusutan aset. Pinjaman, modal, aset tetap, piutang, dan prive "
-        "tidak dihitung sebagai pendapatan atau biaya."
-    )
+        st.subheader("Barang terlaris (berdasarkan jumlah terjual)")
+        terlaris = (
+            df.groupby("Nama Barang")["Qty Terjual"].sum()
+            .sort_values(ascending=False).head(10)
+        )
+        st.bar_chart(terlaris, horizontal=True)
 
-    st.subheader("Biaya usaha per kategori")
-    biaya_kat = (
-        keu[keu["Kelompok"] == "Biaya usaha"]
-        .groupby("Keterangan")["Pengeluaran"].sum()
-        .sort_values(ascending=False)
-    )
-    st.bar_chart(biaya_kat, horizontal=True)
+        st.subheader("Omset per barang")
+        omset = (
+            df.groupby("Nama Barang")["Total Penjualan"].sum()
+            .sort_values(ascending=False).head(10)
+        )
+        st.bar_chart(omset, horizontal=True)
 
-    st.subheader("Uang masuk dan keluar non-usaha")
-    non = (
-        keu[keu["Kelompok"] == "Non-usaha"]
-        .groupby("Keterangan")[["Pemasukan", "Pengeluaran"]].sum()
-        .reset_index()
-    )
-    for c in ["Pemasukan", "Pengeluaran"]:
-        non[c] = non[c].apply(rp_s)
-    st.dataframe(non.astype(str), use_container_width=True, hide_index=True)
+        st.subheader("Omset per hari")
+        harian = (
+            df.groupby("Tanggal", as_index=False)["Total Penjualan"].sum()
+            .sort_values("Tanggal")
+        )
+        harian["Tanggal"] = harian["Tanggal"].dt.strftime("%d/%m")
+        grafik = (
+            alt.Chart(harian)
+            .mark_bar()
+            .encode(
+                x=alt.X("Tanggal:O", sort=None, title="Tanggal",
+                        axis=alt.Axis(labelAngle=-45)),
+                y=alt.Y("Total Penjualan:Q", title="Omset (Rp)"),
+            )
+        )
+        st.altair_chart(grafik, use_container_width=True)
 
-    st.subheader("Daftar transaksi")
-    tk = keu[["Tanggal", "Keterangan", "Uraian", "Dari/Kepada",
-              "Pemasukan", "Pengeluaran", "Saldo"]].copy()
-    tk["Tanggal"] = tk["Tanggal"].dt.strftime("%d/%m/%Y")
-    for c in ["Pemasukan", "Pengeluaran", "Saldo"]:
-        tk[c] = tk[c].apply(rp_s)
-    st.dataframe(tk.fillna("").astype(str), use_container_width=True, hide_index=True)
+        st.subheader("Data transaksi")
+        tampil = df.copy()
+        tampil.columns = [str(c) for c in tampil.columns]
+        tampil = tampil.loc[:, tampil.columns != "nan"]
+        tampil["Tanggal"] = tampil["Tanggal"].dt.strftime("%d/%m/%Y")
+        for kolom in ["Harga Satuan", "Total Penjualan"]:
+            tampil[kolom] = tampil[kolom].apply(rp)
+        tampil = tampil.fillna("").astype(str)
+        st.dataframe(tampil, use_container_width=True, hide_index=True)
+
+# ---------- Tab Stok ----------
+with tab_stok:
+    stok = ambil(muat_stok, "URL_STOK",
+                 "Data stok gagal dimuat. Cek URL_STOK di Secrets.")
+    if stok is not None:
+        s1, s2, s3 = st.columns(3)
+        s1.metric("Jumlah Barang", len(stok))
+        s2.metric("Total Unit Tersedia", f"{stok['Stok Tersedia'].sum():,.0f}".replace(",", "."))
+        s3.metric("Total Nilai Stok", rp(stok["Nilai Stok"].sum()))
+
+        menipis = stok[stok["Stok Tersedia"] <= stok["Min. Stok"]]
+        if menipis.empty:
+            st.success("Semua stok aman.")
+        else:
+            st.warning(f"{len(menipis)} barang stoknya menipis dan perlu restok:")
+            st.dataframe(
+                menipis[["Kode Barang", "Nama Barang", "Stok Tersedia", "Min. Stok"]]
+                .fillna("").astype(str),
+                use_container_width=True,
+                hide_index=True,
+            )
+
+        st.subheader("Semua stok")
+        tampil_stok = stok.copy()
+        for k in ["Harga Beli", "Harga Jual", "Nilai Stok"]:
+            tampil_stok[k] = tampil_stok[k].apply(lambda x: rp(x) if pd.notna(x) else "")
+        st.dataframe(tampil_stok.fillna("").astype(str),
+                     use_container_width=True, hide_index=True)
+
+# ---------- Tab Keuangan ----------
+with tab_keu:
+    keu = ambil(muat_keuangan, "URL_KEUANGAN",
+                "Data keuangan gagal dimuat. Cek URL_KEUANGAN di Secrets.")
+    if keu is not None:
+        pendapatan = keu.loc[keu["Kelompok"] == "Pendapatan", "Pemasukan"].sum()
+        biaya = keu.loc[keu["Kelompok"] == "Biaya usaha", "Pengeluaran"].sum()
+        hasil = pendapatan - biaya
+
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("Pendapatan", rp_s(pendapatan))
+        m2.metric("Biaya Usaha", rp_s(biaya))
+        m3.metric("Hasil Usaha", rp_s(hasil))
+        m4.metric("Saldo Bank Terakhir", rp_s(keu["Saldo"].iloc[-1]))
+        st.caption(
+            "Hasil Usaha = pendapatan dikurangi biaya usaha, belum termasuk "
+            "penyusutan aset. Pinjaman, modal, aset tetap, piutang, dan prive "
+            "tidak dihitung sebagai pendapatan atau biaya."
+        )
+
+        st.subheader("Biaya usaha per kategori")
+        biaya_kat = (
+            keu[keu["Kelompok"] == "Biaya usaha"]
+            .groupby("Keterangan")["Pengeluaran"].sum()
+            .sort_values(ascending=False)
+        )
+        st.bar_chart(biaya_kat, horizontal=True)
+
+        st.subheader("Uang masuk dan keluar non-usaha")
+        non = (
+            keu[keu["Kelompok"] == "Non-usaha"]
+            .groupby("Keterangan")[["Pemasukan", "Pengeluaran"]].sum()
+            .reset_index()
+        )
+        for c in ["Pemasukan", "Pengeluaran"]:
+            non[c] = non[c].apply(rp_s)
+        st.dataframe(non.astype(str), use_container_width=True, hide_index=True)
+
+        st.subheader("Daftar transaksi")
+        tk = keu[["Tanggal", "Keterangan", "Uraian", "Dari/Kepada",
+                  "Pemasukan", "Pengeluaran", "Saldo"]].copy()
+        tk["Tanggal"] = tk["Tanggal"].dt.strftime("%d/%m/%Y")
+        for c in ["Pemasukan", "Pengeluaran", "Saldo"]:
+            tk[c] = tk[c].apply(rp_s)
+        st.dataframe(tk.fillna("").astype(str),
+                     use_container_width=True, hide_index=True)
