@@ -66,20 +66,26 @@ omset = (
 st.bar_chart(omset, horizontal=True)
 
 st.subheader("Omset per hari")
-harian = df.groupby("Tanggal", as_index=False)["Total Penjualan"].sum()
+harian = (
+    df.groupby("Tanggal", as_index=False)["Total Penjualan"]
+    .sum()
+    .sort_values("Tanggal")
+)
+harian["Tanggal"] = harian["Tanggal"].dt.strftime("%d/%m")
 grafik = (
     alt.Chart(harian)
     .mark_bar()
     .encode(
         x=alt.X(
-            "yearmonthdate(Tanggal):O",
+            "Tanggal:O",
+            sort=None,
             title="Tanggal",
-            axis=alt.Axis(format="%d/%m", labelAngle=-45),
+            axis=alt.Axis(labelAngle=-45),
         ),
         y=alt.Y("Total Penjualan:Q", title="Omset (Rp)"),
     )
 )
-
+st.altair_chart(grafik, use_container_width=True)
 st.subheader("Data transaksi")
 tampil = df.copy()
 tampil.columns = [str(c) for c in tampil.columns]
