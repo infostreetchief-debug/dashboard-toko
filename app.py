@@ -106,7 +106,7 @@ def muat_keuangan(url):
     return k
 
 
-tab_jual, tab_stok, tab_keu = st.tabs(["Penjualan", "Stok", "Keuangan"])
+tab_jual, tab_stok, tab_keu, tab_ai = st.tabs(["Penjualan", "Stok", "Keuangan", "Tanya AI"])
 
 # ---------- Tab Penjualan ----------
 with tab_jual:
@@ -234,3 +234,51 @@ with tab_keu:
             tk[c] = tk[c].apply(rp_s)
         st.dataframe(tk.fillna("").astype(str),
                      use_container_width=True, hide_index=True)
+# ---------- Tab Tanya AI ----------
+MODEL_AI = "gemini-3.8-flash"
+
+with tab_ai:
+    st.subheader("Tanya AI tentang penjualan dan stok")
+    st.caption("AI hanya membaca data penjualan dan stok. Data keuangan tidak dikirim.")
+
+    def ringkas_data():
+        bagian = []
+        if df is not None:
+            jual = df.copy()
+            jual["Tanggal"] = jual["Tanggal"].dt.strftime("%Y-%m-%d")
+            bagian.append("DATA PENJUALAN:\n" + jual.to_csv(index=False))
+        if stok is not None:
+            bagian.append("DATA STOK:\n" + stok.to_csv(index=False))
+        return "\n\n".join(bagian)
+
+    pertanyaan = st.text_input(
+        "Pertanyaan",
+        placeholder="Contoh: Barang apa yang paling laku dan perlu direstok?",
+    )
+    if st.button("Tanya") and pertanyaan.strip():
+        data = ringkas_data()
+        if not data:
+            st.error("Data belum tersedia.")
+        else:
+            perintah = (
+                "Kamu asisten analisis toko. Jawab dalam Bahasa Indonesia, singkat "
+                "dan jelas, hanya berdasarkan data di bawah. Kalau data tidak cukup, "
+                "katakan terus terang. Jangan mengarang angka.\n\n"
+                + data
+                + "\n\nPERTANYAAN: "
+                + pertanyaan
+            )
+            try:
+                from google import genai
+
+                klien = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
+                with st.spinner("Menganalisis..."):
+                    jawaban = klien.models.generate_content(
+                        model=MODEL_AI, contents=perintah
+                    )
+                st.write(jawaban.text)
+            except Exception:
+                st.error(
+                    "AI gagal menjawab. Cek GEMINI_API_KEY di Secrets, nama model, "
+                    "atau jatah gratis (bisa habis sementara)."
+                )
