@@ -113,11 +113,11 @@ with tab_jual:
     df = ambil(muat_penjualan, "URL_PENJUALAN",
                "Data penjualan gagal dimuat. Cek URL_PENJUALAN di Secrets.")
     if df is not None:
-        k1, k2, k3, k4 = st.columns(4)
-k1.metric("Total Penjualan", rp(df["Total Penjualan"].sum()))
-k2.metric("Barang Terjual", f"{df['Qty Terjual'].sum():,.0f}".replace(",", "."))
-k3.metric("Jumlah Transaksi", len(df))
-k4.metric("Rata-rata per Transaksi", rp(df["Total Penjualan"].mean()))
+               k1, k2, k3, k4 = st.columns(4)
+        k1.metric("Total Penjualan", rp(df["Total Penjualan"].sum()))
+        k2.metric("Barang Terjual", f"{df['Qty Terjual'].sum():,.0f}".replace(",", "."))
+        k3.metric("Jumlah Transaksi", len(df))
+        k4.metric("Rata-rata per Transaksi", rp(df["Total Penjualan"].mean()))
         st.subheader("Barang terlaris (berdasarkan jumlah terjual)")
         terlaris = (
             df.groupby("Nama Barang")["Qty Terjual"].sum()
