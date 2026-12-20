@@ -10,6 +10,7 @@ BIAYA_USAHA = [
     "Pemasaran", "Transport", "Pemeliharaan", "Sewa", "Administrasi & Umum",
     "Pajak", "Biaya Lain-lain",
 ]
+MODEL_AI = "gemini-3.8-flash"
 
 
 # ---------- Fungsi bantu ----------
@@ -106,18 +107,21 @@ def muat_keuangan(url):
     return k
 
 
-tab_jual, tab_stok, tab_keu, tab_ai = st.tabs(["Penjualan", "Stok", "Keuangan", "Tanya AI"])
+tab_jual, tab_stok, tab_keu, tab_ai = st.tabs(
+    ["Penjualan", "Stok", "Keuangan", "Tanya AI"]
+)
 
 # ---------- Tab Penjualan ----------
 with tab_jual:
     df = ambil(muat_penjualan, "URL_PENJUALAN",
                "Data penjualan gagal dimuat. Cek URL_PENJUALAN di Secrets.")
     if df is not None:
-               k1, k2, k3, k4 = st.columns(4)
+        k1, k2, k3, k4 = st.columns(4)
         k1.metric("Total Penjualan", rp(df["Total Penjualan"].sum()))
         k2.metric("Barang Terjual", f"{df['Qty Terjual'].sum():,.0f}".replace(",", "."))
         k3.metric("Jumlah Transaksi", len(df))
         k4.metric("Rata-rata per Transaksi", rp(df["Total Penjualan"].mean()))
+
         st.subheader("Barang terlaris (berdasarkan jumlah terjual)")
         terlaris = (
             df.groupby("Nama Barang")["Qty Terjual"].sum()
@@ -167,118 +171,3 @@ with tab_stok:
         s1, s2, s3 = st.columns(3)
         s1.metric("Jumlah Barang", len(stok))
         s2.metric("Total Unit Tersedia", f"{stok['Stok Tersedia'].sum():,.0f}".replace(",", "."))
-        s3.metric("Total Nilai Stok", rp(stok["Nilai Stok"].sum()))
-
-        menipis = stok[stok["Stok Tersedia"] <= stok["Min. Stok"]]
-        if menipis.empty:
-            st.success("Semua stok aman.")
-        else:
-            st.warning(f"{len(menipis)} barang stoknya menipis dan perlu restok:")
-            st.dataframe(
-                menipis[["Kode Barang", "Nama Barang", "Stok Tersedia", "Min. Stok"]]
-                .fillna("").astype(str),
-                use_container_width=True,
-                hide_index=True,
-            )
-
-        st.subheader("Semua stok")
-        tampil_stok = stok.copy()
-        for k in ["Harga Beli", "Harga Jual", "Nilai Stok"]:
-            tampil_stok[k] = tampil_stok[k].apply(lambda x: rp(x) if pd.notna(x) else "")
-        st.dataframe(tampil_stok.fillna("").astype(str),
-                     use_container_width=True, hide_index=True)
-
-# ---------- Tab Keuangan ----------
-with tab_keu:
-    keu = ambil(muat_keuangan, "URL_KEUANGAN",
-                "Data keuangan gagal dimuat. Cek URL_KEUANGAN di Secrets.")
-    if keu is not None:
-        pendapatan = keu.loc[keu["Kelompok"] == "Pendapatan", "Pemasukan"].sum()
-        biaya = keu.loc[keu["Kelompok"] == "Biaya usaha", "Pengeluaran"].sum()
-        hasil = pendapatan - biaya
-
-        m1, m2, m3, m4 = st.columns(4)
-        m1.metric("Pendapatan", rp_s(pendapatan))
-        m2.metric("Biaya Usaha", rp_s(biaya))
-        m3.metric("Hasil Usaha", rp_s(hasil))
-        m4.metric("Saldo Bank Terakhir", rp_s(keu["Saldo"].iloc[-1]))
-        st.caption(
-            "Hasil Usaha = pendapatan dikurangi biaya usaha, belum termasuk "
-            "penyusutan aset. Pinjaman, modal, aset tetap, piutang, dan prive "
-            "tidak dihitung sebagai pendapatan atau biaya."
-        )
-
-        st.subheader("Biaya usaha per kategori")
-        biaya_kat = (
-            keu[keu["Kelompok"] == "Biaya usaha"]
-            .groupby("Keterangan")["Pengeluaran"].sum()
-            .sort_values(ascending=False)
-        )
-        st.bar_chart(biaya_kat, horizontal=True)
-
-        st.subheader("Uang masuk dan keluar non-usaha")
-        non = (
-            keu[keu["Kelompok"] == "Non-usaha"]
-            .groupby("Keterangan")[["Pemasukan", "Pengeluaran"]].sum()
-            .reset_index()
-        )
-        for c in ["Pemasukan", "Pengeluaran"]:
-            non[c] = non[c].apply(rp_s)
-        st.dataframe(non.astype(str), use_container_width=True, hide_index=True)
-
-        st.subheader("Daftar transaksi")
-        tk = keu[["Tanggal", "Keterangan", "Uraian", "Dari/Kepada",
-                  "Pemasukan", "Pengeluaran", "Saldo"]].copy()
-        tk["Tanggal"] = tk["Tanggal"].dt.strftime("%d/%m/%Y")
-        for c in ["Pemasukan", "Pengeluaran", "Saldo"]:
-            tk[c] = tk[c].apply(rp_s)
-        st.dataframe(tk.fillna("").astype(str),
-                     use_container_width=True, hide_index=True)
-# ---------- Tab Tanya AI ----------
-MODEL_AI = "gemini-3.8-flash"
-
-with tab_ai:
-    st.subheader("Tanya AI tentang penjualan dan stok")
-    st.caption("AI hanya membaca data penjualan dan stok. Data keuangan tidak dikirim.")
-
-    def ringkas_data():
-        bagian = []
-        if df is not None:
-            jual = df.copy()
-            jual["Tanggal"] = jual["Tanggal"].dt.strftime("%Y-%m-%d")
-            bagian.append("DATA PENJUALAN:\n" + jual.to_csv(index=False))
-        if stok is not None:
-            bagian.append("DATA STOK:\n" + stok.to_csv(index=False))
-        return "\n\n".join(bagian)
-
-    pertanyaan = st.text_input(
-        "Pertanyaan",
-        placeholder="Contoh: Barang apa yang paling laku dan perlu direstok?",
-    )
-    if st.button("Tanya") and pertanyaan.strip():
-        data = ringkas_data()
-        if not data:
-            st.error("Data belum tersedia.")
-        else:
-            perintah = (
-                "Kamu asisten analisis toko. Jawab dalam Bahasa Indonesia, singkat "
-                "dan jelas, hanya berdasarkan data di bawah. Kalau data tidak cukup, "
-                "katakan terus terang. Jangan mengarang angka.\n\n"
-                + data
-                + "\n\nPERTANYAAN: "
-                + pertanyaan
-            )
-            try:
-                from google import genai
-
-                klien = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
-                with st.spinner("Menganalisis..."):
-                    jawaban = klien.models.generate_content(
-                        model=MODEL_AI, contents=perintah
-                    )
-                st.write(jawaban.text)
-            except Exception:
-                st.error(
-                    "AI gagal menjawab. Cek GEMINI_API_KEY di Secrets, nama model, "
-                    "atau jatah gratis (bisa habis sementara)."
-                )
